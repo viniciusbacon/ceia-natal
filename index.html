@@ -231,6 +231,12 @@ $('#formGuest').addEventListener('submit',e=>{
   e.target.reset();
 });
 function setStatus(id,v){ mutate(s=>{const g=s.guests.find(x=>x.id===id); if(g) g.status=v;}); }
+function editGuest(id){
+  const g=state.guests.find(x=>x.id===id); if(!g) return;
+  const n=prompt('Editar nome:',g.name); if(n===null) return;
+  const name=n.trim().slice(0,40); if(!name||name===g.name) return;
+  mutate(s=>{ const x=s.guests.find(y=>y.id===id); if(x) x.name=name; });
+}
 function delGuest(id){
   if(!confirm('Remover este convidado (e o que ele assumiu)?')) return;
   mutate(s=>{ s.guests=s.guests.filter(g=>g.id!==id); s.claims=s.claims.filter(c=>c.guestId!==id); });
@@ -282,7 +288,8 @@ function render(){
       <select onchange="setStatus('${x.id}',this.value)" aria-label="Status de ${esc(x.name)}">
         ${Object.entries(STAT).map(([k,v])=>`<option value="${k}" ${k===x.status?'selected':''}>${v}</option>`).join('')}
       </select>
-      <button class="ghost" onclick="delGuest('${x.id}')" aria-label="Remover">✕</button>
+      <button class="ghost" onclick="editGuest('${x.id}')" aria-label="Editar nome de ${esc(x.name)}" title="Editar nome">✏️</button>
+      <button class="ghost" onclick="delGuest('${x.id}')" aria-label="Remover" title="Remover">✕</button>
     </div>`).join(''):'<p style="color:var(--mut)">Ninguém na lista ainda.</p>';
 
   $('#menu').innerHTML=CATS.map(c=>{
