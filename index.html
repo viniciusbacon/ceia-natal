@@ -142,7 +142,7 @@ footer{text-align:center;color:var(--mut);font-size:.85rem;margin-top:50px}
 /* ===== CONFIGURAÇÃO — ajuste aqui ===== */
 const EVENT_DATE = new Date('2026-12-24T20:00:00-03:00');
 const CATS = [
-  { id:'carne',     nome:'Carnes',     emoji:'🥩', vagas:4, metaKg:7.5, dica:'Meta total: 7,5 kg' },
+  { id:'carne',     nome:'Carnes',     emoji:'🥩', vagas:4, metaKg:10, dica:'Meta total: 10 kg (2,5 kg cada)' },
   { id:'massa',     nome:'Massas',     emoji:'🍝', vagas:4, metaKg:7.5, dica:'Meta total: 7,5 kg' },
   { id:'arroz',     nome:'Arroz',      emoji:'🍚', vagas:2, dica:'2 pessoas' },
   { id:'salada',    nome:'Saladas',    emoji:'🥗', vagas:3, dica:'3 pessoas' },
@@ -150,13 +150,15 @@ const CATS = [
 ];
 // "?" = convite ainda não confirmado pelo organizador (entra como "Talvez")
 const NOMES = {
-  sim:['Luana','Vini'],
+  sim:['Luana','Vini','Marlene','Lia'],
   pend:['Marisa','Jorge','Vanessa','Gui','Sofia','Thomas','Helena','Luzia','Junior','Marcia','Tio','Cleide','Israel','Nivaldo','Hélio','Maria','Danilo','Valdir','Marcia (2)',
     'Milena','André','Luciane','Marcelo','Zé Luis','Eliane','Gervasio','Bruno','Michele','Isadora','Luiz','Nilson','Silvana','Letícia','Bruno (2)',
-    'Marlene','Lia','Vê','Vó','Tio Vilmar','Tia Neira','Ju','Carlos','Gustavo','Ana','Tio Nenê','Vanusa','Vó Osvaldo','Vó Irene'],
+    'Vê','Vó','Tio Vilmar','Tia Neira','Ju','Carlos','Gustavo','Ana','Tio Nenê','Vanusa','Vó Osvaldo','Vó Irene'],
   talvez:['Délcio','Janet','Vó Ana','Ana (2)','Marcelo (2)','Mariana','Gabi'],
 };
 const SEED = { guests:Object.entries(NOMES).flatMap(([status,l])=>l.map((name,i)=>({id:status[0]+i,name,status}))), claims:[] };
+// Marlene e Lia já levam carne (2,5 kg cada)
+['Marlene','Lia'].forEach(n=>{const g=SEED.guests.find(x=>x.name===n); SEED.claims.push({id:'c'+g.id,cat:'carne',guestId:g.id,dish:'',kg:2.5});});
 const API = 'https://jsonblob.com/api/jsonBlob';
 /* ======================================= */
 
@@ -165,10 +167,10 @@ const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const uid = () => Math.random().toString(36).slice(2,9);
 const STAT = { sim:'Vai', talvez:'Talvez', nao:'Não vai', pend:'Sem resposta' };
 
-let state = JSON.parse(localStorage.getItem('ceia_state_v2')||'null') || structuredClone(SEED);
-let blobId = (location.hash.match(/l=([\w-]+)/)||[])[1] || localStorage.getItem('ceia_blob_v2') || '';
+let state = JSON.parse(localStorage.getItem('ceia_state_v3')||'null') || structuredClone(SEED);
+let blobId = (location.hash.match(/l=([\w-]+)/)||[])[1] || localStorage.getItem('ceia_blob_v3') || '';
 let syncStatus = blobId ? 'conectando' : 'local';
-if (blobId) localStorage.setItem('ceia_blob_v2', blobId);
+if (blobId) localStorage.setItem('ceia_blob_v3', blobId);
 
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2200)}
 
@@ -179,12 +181,12 @@ async function pull(){
     const r = await fetch(`${API}/${blobId}`,{headers:{Accept:'application/json'},cache:'no-store'});
     if(!r.ok) throw new Error(r.status);
     state = await r.json(); syncStatus='on';
-    localStorage.setItem('ceia_state_v2',JSON.stringify(state));
+    localStorage.setItem('ceia_state_v3',JSON.stringify(state));
   }catch(e){ syncStatus='err'; }
   render();
 }
 async function push(){
-  localStorage.setItem('ceia_state_v2',JSON.stringify(state));
+  localStorage.setItem('ceia_state_v3',JSON.stringify(state));
   if(!blobId) return;
   try{
     const r = await fetch(`${API}/${blobId}`,{method:'PUT',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(state)});
@@ -208,7 +210,7 @@ async function createShared(){
     const loc = r.headers.get('Location')||'';
     const id = loc.split('/').pop();
     if(!r.ok||!id) throw new Error(r.status);
-    blobId=id; localStorage.setItem('ceia_blob_v2',id);
+    blobId=id; localStorage.setItem('ceia_blob_v3',id);
     history.replaceState(null,'',`#l=${id}`);
     syncStatus='on'; render(); copyLink();
   }catch(e){ toast('Não consegui criar a lista compartilhada'); syncStatus='err'; render(); }
