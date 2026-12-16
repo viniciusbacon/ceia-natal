@@ -86,6 +86,11 @@ dialog .row{display:grid;gap:10px}
 dialog menu{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;padding:0}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#000c;border:1px solid var(--line);padding:10px 18px;border-radius:99px;z-index:9;opacity:0;transition:.3s;pointer-events:none}
 .toast.show{opacity:1}
+.paidbtn{border-radius:99px;padding:3px 11px;font-size:.78rem}
+.paidbtn.ok{color:var(--green);border-color:var(--green)}
+.paidbtn.no{color:var(--red);border-color:var(--red)}
+.paidbtn[disabled]{cursor:default;opacity:.85}
+.lockhint{color:var(--mut);font-size:.85rem;margin:2px 0 4px}
 footer{text-align:center;color:var(--mut);font-size:.85rem;margin-top:50px}
 </style>
 </head>
@@ -104,6 +109,7 @@ footer{text-align:center;color:var(--mut);font-size:.85rem;margin-top:50px}
   <div class="sync" id="sync"></div>
 
   <h2>Convidados <small>quem vem?</small></h2>
+  <p class="lockhint" id="lockHint"></p>
   <form class="row" id="formGuest">
     <input id="gName" placeholder="Nome do convidado" required maxlength="40">
     <select id="gStatus">
@@ -136,6 +142,18 @@ footer{text-align:center;color:var(--mut);font-size:.85rem;margin-top:50px}
     </menu>
   </form>
 </dialog>
+<dialog id="dlgPw">
+  <form method="dialog" id="pwForm">
+    <h3>🔒 Liberar edição</h3>
+    <p class="lockhint" style="margin-bottom:10px">Com a senha você inclui, edita e remove nomes e marca quem pagou a taxa de R$ 10.</p>
+    <input id="pwInput" type="password" placeholder="Senha" autocomplete="current-password">
+    <p id="pwErr" style="color:var(--red);font-size:.85rem;margin-top:8px;display:none">Senha incorreta.</p>
+    <menu>
+      <button type="button" id="pwCancel">Cancelar</button>
+      <button class="pri" value="ok">Liberar</button>
+    </menu>
+  </form>
+</dialog>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -161,6 +179,10 @@ const SEED = { guests:Object.entries(NOMES).flatMap(([status,l])=>l.map((name,i)
 {const i=SEED.guests.findIndex(x=>x.name==='Marlene'), j=SEED.guests.findIndex(x=>x.name==='Álvaro'); SEED.guests.splice(i+1,0,...SEED.guests.splice(j,1));}
 // Marlene e Lia já levam carne (2,5 kg cada)
 ['Marlene','Lia'].forEach(n=>{const g=SEED.guests.find(x=>x.name===n); SEED.claims.push({id:'c'+g.id,cat:'carne',guestId:g.id,dish:'',kg:2.5});});
+const TAXA = 10; // taxa por pessoa, em reais
+// Senha da edição (nomes e pagamento): só o hash fica aqui, nunca a senha
+const PW_SALT = 'ceia-natal-2026-818db93aab1ea6c1';
+const PW_HASH = 'bdbd1eae9bfe9d33f926ed4a109b7d87f8acb0cecb3ac77dc7bce23b8cfc0b5b';
 const API = 'https://jsonblob.com/api/jsonBlob';
 /* ======================================= */
 
@@ -222,9 +244,30 @@ function copyLink(){
   (navigator.clipboard?.writeText(url)||Promise.reject()).then(()=>toast('Link copiado! Mande no grupo 🎁'),()=>prompt('Copie o link:',url));
 }
 
+/* ---------- senha de edição ---------- */
+let admin = localStorage.getItem('ceia_admin')==='1';
+const enc = t => new TextEncoder().encode(t);
+async function hashPw(pw){
+  const k = await crypto.subtle.importKey('raw',enc(pw),'PBKDF2',false,['deriveBits']);
+  const b = await crypto.subtle.deriveBits({name:'PBKDF2',salt:enc(PW_SALT),iterations:200000,hash:'SHA-256'},k,256);
+  return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+}
+function openUnlock(){ $('#pwInput').value=''; $('#pwErr').style.display='none'; $('#dlgPw').showModal(); $('#pwInput').focus(); }
+$('#pwCancel').onclick=()=>$('#dlgPw').close();
+$('#pwForm').addEventListener('submit',async e=>{
+  if(e.submitter?.value!=='ok') return;
+  e.preventDefault();
+  if(await hashPw($('#pwInput').value)===PW_HASH){
+    admin=true; localStorage.setItem('ceia_admin','1'); $('#dlgPw').close(); render(); toast('Edição liberada 🔓');
+  } else { $('#pwErr').style.display='block'; $('#pwInput').select(); }
+});
+function lockAgain(){ admin=false; localStorage.removeItem('ceia_admin'); render(); toast('Edição bloqueada 🔒'); }
+function needAdmin(){ if(admin) return true; openUnlock(); return false; }
+
 /* ---------- ações ---------- */
 $('#formGuest').addEventListener('submit',e=>{
   e.preventDefault();
+  if(!needAdmin()) return;
   const name=$('#gName').value.trim(); if(!name) return;
   const status=$('#gStatus').value;
   mutate(s=>{ if(!s.guests.some(g=>g.name.toLowerCase()===name.toLowerCase())) s.guests.push({id:uid(),name,status}); });
@@ -232,14 +275,20 @@ $('#formGuest').addEventListener('submit',e=>{
 });
 function setStatus(id,v){ mutate(s=>{const g=s.guests.find(x=>x.id===id); if(g) g.status=v;}); }
 function editGuest(id){
+  if(!needAdmin()) return;
   const g=state.guests.find(x=>x.id===id); if(!g) return;
   const n=prompt('Editar nome:',g.name); if(n===null) return;
   const name=n.trim().slice(0,40); if(!name||name===g.name) return;
   mutate(s=>{ const x=s.guests.find(y=>y.id===id); if(x) x.name=name; });
 }
 function delGuest(id){
+  if(!needAdmin()) return;
   if(!confirm('Remover este convidado (e o que ele assumiu)?')) return;
   mutate(s=>{ s.guests=s.guests.filter(g=>g.id!==id); s.claims=s.claims.filter(c=>c.guestId!==id); });
+}
+function togglePaid(id){
+  if(!needAdmin()) return;
+  mutate(s=>{const g=s.guests.find(x=>x.id===id); if(g) g.paid=!g.paid;});
 }
 function release(id){ mutate(s=>{ s.claims=s.claims.filter(c=>c.id!==id); }); }
 
@@ -276,20 +325,26 @@ function render(){
     <div class="stat"><b>${sim}</b><span>confirmados</span></div>
     <div class="stat"><b>${talvez}</b><span>talvez</span></div>
     <div class="stat"><b>${g.filter(x=>x.status==='pend').length}</b><span>sem resposta</span></div>
-    <div class="stat"><b>${ocup}/${totalVagas}</b><span>pratos garantidos</span></div>`;
+    <div class="stat"><b>${ocup}/${totalVagas}</b><span>pratos garantidos</span></div>
+    <div class="stat"><b>${g.filter(x=>x.paid).length}</b><span>pagaram · R$ ${g.filter(x=>x.paid).length*TAXA}</span></div>`;
 
   const label={on:'Lista compartilhada ativa · atualiza sozinha',err:'Sem conexão com a lista compartilhada',conectando:'Conectando…',local:'Modo local: só você vê as mudanças'}[syncStatus];
   $('#sync').innerHTML=`<span><i class="dot ${syncStatus==='on'?'on':syncStatus==='err'?'err':''}"></i>${label}</span>`+
-    (blobId?`<button class="ghost" onclick="copyLink()">🔗 Copiar link pra compartilhar</button>`:`<button class="pri ghost" onclick="createShared()">Criar lista compartilhada</button>`);
+    `<span style="display:flex;gap:8px;flex-wrap:wrap">`+
+    (blobId?`<button class="ghost" onclick="copyLink()">🔗 Copiar link</button>`:`<button class="pri ghost" onclick="createShared()">Criar lista compartilhada</button>`)+
+    (admin?`<button class="ghost" onclick="lockAgain()">🔓 Edição liberada · Sair</button>`:`<button class="ghost" onclick="openUnlock()">🔒 Liberar edição</button>`)+`</span>`;
+  $('#formGuest').style.display=admin?'':'none';
+  $('#lockHint').textContent=admin?'':`Para incluir, editar ou remover nomes e marcar o pagamento da taxa (R$ ${TAXA}), toque em "Liberar edição". Confirmar presença e escolher o prato é livre.`;
 
   $('#guests').innerHTML=g.length?g.map(x=>`
     <div class="guest"><span class="nm">${esc(x.name)}</span>
+      <button class="pill paidbtn ${x.paid?'ok':'no'}" ${admin?`onclick="togglePaid('${x.id}')" title="Alterar pagamento"`:'disabled title="Só com a senha"'}>${x.paid?'✔ Pago':`R$ ${TAXA} pendente`}</button>
       <span class="pill ${x.status}">${STAT[x.status]}</span>
       <select onchange="setStatus('${x.id}',this.value)" aria-label="Status de ${esc(x.name)}">
         ${Object.entries(STAT).map(([k,v])=>`<option value="${k}" ${k===x.status?'selected':''}>${v}</option>`).join('')}
       </select>
-      <button class="ghost" onclick="editGuest('${x.id}')" aria-label="Editar nome de ${esc(x.name)}" title="Editar nome">✏️</button>
-      <button class="ghost" onclick="delGuest('${x.id}')" aria-label="Remover" title="Remover">✕</button>
+      ${admin?`<button class="ghost" onclick="editGuest('${x.id}')" aria-label="Editar nome de ${esc(x.name)}" title="Editar nome">✏️</button>
+      <button class="ghost" onclick="delGuest('${x.id}')" aria-label="Remover" title="Remover">✕</button>`:''}
     </div>`).join(''):'<p style="color:var(--mut)">Ninguém na lista ainda.</p>';
 
   $('#menu').innerHTML=CATS.map(c=>{
