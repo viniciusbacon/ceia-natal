@@ -193,8 +193,8 @@ const SEED = { guests:Object.entries(NOMES).flatMap(([status,l])=>l.map((name,i)
 ['Marlene','Lia'].forEach(n=>{const g=SEED.guests.find(x=>x.name===n); SEED.claims.push({id:'c'+g.id,cat:'carne',guestId:g.id,dish:'',kg:2.5});});
 const TAXA = 10; // taxa por pessoa, em reais
 // Senha da edição (nomes e pagamento): só o hash fica aqui, nunca a senha
-const PW_SALT = 'ceia-natal-2026-818db93aab1ea6c1';
-const PW_HASH = 'bdbd1eae9bfe9d33f926ed4a109b7d87f8acb0cecb3ac77dc7bce23b8cfc0b5b';
+const PW_SALT = 'ceia-natal-2026-794680052677e9c5';
+const PW_HASH = '7a4197e131a9060d31679b3e48f0c102ee9150f856affa4a18ae93694e349dad';
 // URL do Firebase Realtime Database (ex.: https://NOME-default-rtdb.firebaseio.com). Vazio = só neste aparelho
 const DB_URL = 'https://gen-lang-client-0471873771-default-rtdb.firebaseio.com';
 /* ======================================= */
