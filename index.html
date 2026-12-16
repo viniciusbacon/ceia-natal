@@ -170,6 +170,21 @@ footer{text-align:center;color:var(--mut);font-size:.85rem;margin-top:50px}
     </menu>
   </form>
 </dialog>
+<dialog id="dlgCfg">
+  <form method="dialog" id="cfgForm">
+    <h3 id="cfgTitle"></h3>
+    <div class="row">
+      <label class="lockhint">Número de vagas<input id="cVagas" type="number" min="1" max="30" required></label>
+      <label class="lockhint">Meta total em kg (vazio = sem meta de peso)<input id="cMeta" type="number" step="0.1" min="0"></label>
+      <label class="lockhint">Texto da meta<input id="cDica" maxlength="80" placeholder="ex.: Meta total: 10 kg (2,5 kg cada)"></label>
+    </div>
+    <menu>
+      <button type="button" id="cCancel">Cancelar</button>
+      <button type="button" id="cReset">Restaurar padrão</button>
+      <button class="pri" value="ok">Salvar</button>
+    </menu>
+  </form>
+</dialog>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -215,7 +230,7 @@ const DB = DB_URL.replace(/\/+$/,'')+'/ceia.json';
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2200)}
 
 /* ---------- sincronização (Firebase Realtime Database via REST) ---------- */
-function norm(d){ d.guests=d.guests||[]; d.claims=d.claims||[]; d.desc=d.desc||{}; return d; }
+function norm(d){ d.guests=d.guests||[]; d.claims=d.claims||[]; d.desc=d.desc||{}; d.cfg=d.cfg||{}; return d; }
 async function fetchRemote(){
   const r = await fetch(DB,{cache:'no-store'});
   if(!r.ok) throw new Error(r.status);
@@ -301,6 +316,24 @@ function delGuest(id){
   if(!confirm('Remover este convidado (e o que ele assumiu)?')) return;
   mutate(s=>{ s.guests=s.guests.filter(g=>g.id!==id); s.claims=s.claims.filter(c=>c.guestId!==id); });
 }
+// categoria com os ajustes feitos pela organização (vagas, meta, texto)
+const cat = c => Object.assign({}, c, (state.cfg||{})[c.id]||{});
+let cfgCat=null;
+function editCfg(id){
+  if(!needAdmin()) return;
+  const c=cat(CATS.find(x=>x.id===id)); cfgCat=c;
+  $('#cfgTitle').textContent=`${c.emoji} ${c.nome}: vagas e meta`;
+  $('#cVagas').value=c.vagas; $('#cMeta').value=c.metaKg??''; $('#cDica').value=c.dica||'';
+  $('#dlgCfg').showModal();
+}
+$('#cCancel').onclick=()=>$('#dlgCfg').close();
+$('#cReset').onclick=()=>{ const id=cfgCat.id; $('#dlgCfg').close(); mutate(s=>{ s.cfg=s.cfg||{}; delete s.cfg[id]; }); };
+$('#cfgForm').addEventListener('submit',e=>{
+  if(e.submitter?.value!=='ok') return;
+  const id=cfgCat.id, vagas=Math.max(1,Math.min(30,parseInt($('#cVagas').value)||1));
+  const meta=parseFloat($('#cMeta').value), dica=$('#cDica').value.trim();
+  mutate(s=>{ s.cfg=s.cfg||{}; s.cfg[id]={vagas,metaKg:meta>0?meta:0,dica}; });
+});
 function editDesc(key,titulo){
   if(!needAdmin()) return;
   const atual=(state.desc||{})[key]||'';
@@ -315,8 +348,9 @@ function togglePaid(id){
 function release(id){ mutate(s=>{ s.claims=s.claims.filter(c=>c.id!==id); }); }
 
 let curCat=null;
+const cat0 = id => cat(CATS.find(x=>x.id===id));
 function openClaim(cat){
-  const c=CATS.find(x=>x.id===cat); curCat=c;
+  const c=cat0(cat); curCat=c;
   if(!state.guests.length){ toast('Adicione o convidado primeiro'); $('#gName').focus(); return; }
   $('#dlgTitle').textContent=`${c.emoji} ${c.nome}: quem leva?`;
   $('#dWho').innerHTML='<option value="">Escolha o convidado…</option>'+state.guests.map(g=>`<option value="${g.id}">${esc(g.name)}</option>`).join('');
@@ -372,7 +406,7 @@ function render(){
   const dg=(state.desc||{}).geral||'';
   $('#menuDesc').className='desc'+(dg||!admin?'':' empty');
   $('#menuDesc').innerHTML=(dg?esc(dg):(admin?'Sem descrição geral do cardápio.':''))+(admin?`<button class="ghost editdesc" onclick="editDesc('geral','Cardápio')" title="Editar descrição do cardápio">✏️ descrição</button>`:'');
-  $('#menu').innerHTML=CATS.map(c=>{
+  $('#menu').innerHTML=CATS.map(c0=>{ const c=cat(c0);
     const mine=cl.filter(x=>x.cat===c.id);
     const kg=mine.reduce((a,x)=>a+(x.kg||0),0);
     const pct=Math.min(100,Math.round(mine.length/c.vagas*100));
@@ -381,8 +415,9 @@ function render(){
       return `<div class="slot"><span class="n">${i+1}</span><div class="who"><b>${esc(who)}</b><span>${esc(x.dish||'—')}${x.kg?` · ${fmt(x.kg)} kg`:''}</span></div><button class="ghost" onclick="release('${x.id}')" title="Liberar vaga">✕</button></div>`;
     }),...Array.from({length:Math.max(0,c.vagas-mine.length)},(_,i)=>
       `<div class="slot free"><span class="n">${mine.length+i+1}</span><div class="who"><b style="color:var(--mut)">Vaga livre</b></div><button class="ghost" onclick="openClaim('${c.id}')">Eu levo</button></div>`)];
-    const meta=c.metaKg?`${c.dica} · garantido: <b>${fmt(kg)} kg</b>`:c.dica;
-    return `<article class="card"><h3>${c.emoji} ${c.nome}</h3><p class="meta">${mine.length}/${c.vagas} vagas · ${meta}</p>${(()=>{const d=(state.desc||{})[c.id]||''; return (d||admin)?`<p class="desc${d?'':' empty'}">${d?esc(d):'Sem descrição.'}${admin?`<button class="ghost editdesc" onclick="editDesc('${c.id}','${c.nome}')" title="Editar descrição">✏️</button>`:''}</p>`:'';})()}<div class="bar"><i style="width:${pct}%"></i></div>${slots.join('')}</article>`;
+    const txt=c.dica||(c.metaKg?`Meta total: ${fmt(c.metaKg)} kg`:'');
+    const meta=(c.metaKg?`${txt} · garantido: <b>${fmt(kg)} kg</b>`:txt)+(admin?` <button class="ghost editdesc" onclick="editCfg('${c.id}')" title="Editar vagas e meta">✏️</button>`:'');
+    return `<article class="card"><h3>${c.emoji} ${c.nome}</h3><p class="meta">${mine.length}/${c.vagas} vagas${meta?' · ':''}${meta}</p>${(()=>{const d=(state.desc||{})[c.id]||''; return (d||admin)?`<p class="desc${d?'':' empty'}">${d?esc(d):'Sem descrição.'}${admin?`<button class="ghost editdesc" onclick="editDesc('${c.id}','${c.nome}')" title="Editar descrição">✏️</button>`:''}</p>`:'';})()}<div class="bar"><i style="width:${pct}%"></i></div>${slots.join('')}</article>`;
   }).join('');
 }
 
