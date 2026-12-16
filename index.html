@@ -195,7 +195,8 @@ const TAXA = 10; // taxa por pessoa, em reais
 // Senha da edição (nomes e pagamento): só o hash fica aqui, nunca a senha
 const PW_SALT = 'ceia-natal-2026-818db93aab1ea6c1';
 const PW_HASH = 'bdbd1eae9bfe9d33f926ed4a109b7d87f8acb0cecb3ac77dc7bce23b8cfc0b5b';
-const API = 'https://jsonblob.com/api/jsonBlob';
+// URL do Firebase Realtime Database (ex.: https://NOME-default-rtdb.firebaseio.com). Vazio = só neste aparelho
+const DB_URL = '';
 /* ======================================= */
 
 const $ = s => document.querySelector(s);
@@ -204,55 +205,45 @@ const uid = () => Math.random().toString(36).slice(2,9);
 const STAT = { sim:'Vai', talvez:'Talvez', nao:'Não vai', pend:'Sem resposta' };
 
 let state = JSON.parse(localStorage.getItem('ceia_state_v4')||'null') || structuredClone(SEED);
-let blobId = (location.hash.match(/l=([\w-]+)/)||[])[1] || localStorage.getItem('ceia_blob_v4') || '';
-let syncStatus = blobId ? 'conectando' : 'local';
-if (blobId) localStorage.setItem('ceia_blob_v4', blobId);
+let syncStatus = DB_URL ? 'conectando' : 'local';
+const DB = DB_URL.replace(/\/+$/,'')+'/ceia.json';
 
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2200)}
 
-/* ---------- sincronização ---------- */
+/* ---------- sincronização (Firebase Realtime Database via REST) ---------- */
+function norm(d){ d.guests=d.guests||[]; d.claims=d.claims||[]; return d; }
+async function fetchRemote(){
+  const r = await fetch(DB,{cache:'no-store'});
+  if(!r.ok) throw new Error(r.status);
+  return await r.json();            // null se ainda estiver vazio
+}
 async function pull(){
-  if(!blobId) return;
+  if(!DB_URL) return;
   try{
-    const r = await fetch(`${API}/${blobId}`,{headers:{Accept:'application/json'},cache:'no-store'});
-    if(!r.ok) throw new Error(r.status);
-    state = await r.json(); syncStatus='on';
+    const d = await fetchRemote();
+    if(d) state = norm(d); else await put(state);   // 1º acesso: publica a lista deste aparelho
+    syncStatus='on';
     localStorage.setItem('ceia_state_v4',JSON.stringify(state));
   }catch(e){ syncStatus='err'; }
   render();
 }
+async function put(st){
+  const r = await fetch(DB,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(st)});
+  if(!r.ok) throw new Error(r.status);
+}
 async function push(){
   localStorage.setItem('ceia_state_v4',JSON.stringify(state));
-  if(!blobId) return;
-  try{
-    const r = await fetch(`${API}/${blobId}`,{method:'PUT',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(state)});
-    if(!r.ok) throw new Error(r.status);
-    syncStatus='on';
-  }catch(e){ syncStatus='err'; toast('Sem conexão com a lista compartilhada'); }
+  if(!DB_URL) return;
+  try{ await put(state); syncStatus='on'; }
+  catch(e){ syncStatus='err'; toast('Sem conexão: a mudança ficou só neste aparelho'); }
 }
 // pega a versão mais nova, aplica a mudança e salva (reduz conflito entre duas pessoas)
 async function mutate(fn){
-  if(blobId){
-    try{
-      const r = await fetch(`${API}/${blobId}`,{headers:{Accept:'application/json'},cache:'no-store'});
-      if(r.ok) state = await r.json();
-    }catch(e){}
-  }
+  if(DB_URL){ try{ const d=await fetchRemote(); if(d) state=norm(d); }catch(e){} }
   fn(state); render(); await push(); render();
 }
-async function createShared(){
-  try{
-    const r = await fetch(API,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(state)});
-    const loc = r.headers.get('Location')||'';
-    const id = loc.split('/').pop();
-    if(!r.ok||!id) throw new Error(r.status);
-    blobId=id; localStorage.setItem('ceia_blob_v4',id);
-    history.replaceState(null,'',`#l=${id}`);
-    syncStatus='on'; render(); copyLink();
-  }catch(e){ toast('Não consegui criar a lista compartilhada'); syncStatus='err'; render(); }
-}
 function copyLink(){
-  const url = location.origin+location.pathname+`#l=${blobId}`;
+  const url = location.origin+location.pathname;
   (navigator.clipboard?.writeText(url)||Promise.reject()).then(()=>toast('Link copiado! Mande no grupo 🎁'),()=>prompt('Copie o link:',url));
 }
 
@@ -348,10 +339,10 @@ function render(){
     <div class="stat"><b>${ocup}/${totalVagas}</b><span>pratos garantidos</span></div>
     <div class="stat"><b>${g.filter(x=>x.paid).length}</b><span>pagaram · R$ ${g.filter(x=>x.paid).length*TAXA}</span></div>`;
 
-  const label={on:'Lista compartilhada ativa · atualiza sozinha',err:'Sem conexão com a lista compartilhada',conectando:'Conectando…',local:'Modo local: só você vê as mudanças'}[syncStatus];
+  const label={on:'Lista compartilhada ativa · atualiza sozinha',err:'Sem conexão com a lista compartilhada',conectando:'Conectando…',local:'Lista só neste aparelho (compartilhamento ainda não configurado)'}[syncStatus];
   $('#sync').innerHTML=`<span><i class="dot ${syncStatus==='on'?'on':syncStatus==='err'?'err':''}"></i>${label}</span>`+
     `<span style="display:flex;gap:8px;flex-wrap:wrap">`+
-    (blobId?`<button class="ghost" onclick="copyLink()">🔗 Copiar link</button>`:`<button class="pri ghost" onclick="createShared()">Criar lista compartilhada</button>`)+
+    `<button class="ghost" onclick="copyLink()">🔗 Copiar link</button>`+
     `<button class="ghost" onclick="openBackup()">💾 Cópia</button>`+(admin?`<button class="ghost" onclick="lockAgain()">🔓 Edição liberada · Sair</button>`:`<button class="ghost" onclick="openUnlock()">🔒 Liberar edição</button>`)+`</span>`;
   $('#formGuest').style.display=admin?'':'none';
   $('#lockHint').textContent=admin?'':`Para incluir, editar ou remover nomes e marcar o pagamento da taxa (R$ ${TAXA}), toque em "Liberar edição". Confirmar presença e escolher o prato é livre.`;
