@@ -90,6 +90,9 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;paddin
 .paidbtn.ok{color:var(--green);border-color:var(--green)}
 .paidbtn.no{color:var(--red);border-color:var(--red)}
 .paidbtn[disabled]{cursor:default;opacity:.85}
+.desc{white-space:pre-line;color:var(--mut);font-size:.9rem;margin:0 0 10px}
+.desc.empty{opacity:.6;font-style:italic}
+.editdesc{padding:2px 8px;font-size:.8rem;margin-left:8px}
 .lockhint{color:var(--mut);font-size:.85rem;margin:2px 0 4px}
 footer{text-align:center;color:var(--mut);font-size:.85rem;margin-top:50px}
 </style>
@@ -123,6 +126,7 @@ footer{text-align:center;color:var(--mut);font-size:.85rem;margin-top:50px}
   <div class="guests" id="guests"></div>
 
   <h2>Cardápio <small>toque num lugar vago pra assumir</small></h2>
+  <p class="desc" id="menuDesc"></p>
   <div class="grid" id="menu"></div>
 
   <footer>Feito com carinho para a nossa ceia 💛</footer>
@@ -211,7 +215,7 @@ const DB = DB_URL.replace(/\/+$/,'')+'/ceia.json';
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2200)}
 
 /* ---------- sincronização (Firebase Realtime Database via REST) ---------- */
-function norm(d){ d.guests=d.guests||[]; d.claims=d.claims||[]; return d; }
+function norm(d){ d.guests=d.guests||[]; d.claims=d.claims||[]; d.desc=d.desc||{}; return d; }
 async function fetchRemote(){
   const r = await fetch(DB,{cache:'no-store'});
   if(!r.ok) throw new Error(r.status);
@@ -297,6 +301,13 @@ function delGuest(id){
   if(!confirm('Remover este convidado (e o que ele assumiu)?')) return;
   mutate(s=>{ s.guests=s.guests.filter(g=>g.id!==id); s.claims=s.claims.filter(c=>c.guestId!==id); });
 }
+function editDesc(key,titulo){
+  if(!needAdmin()) return;
+  const atual=(state.desc||{})[key]||'';
+  const t=prompt(`Descrição – ${titulo}
+(deixe vazio para apagar)`,atual); if(t===null) return;
+  mutate(s=>{ s.desc=s.desc||{}; const v=t.trim().slice(0,300); if(v) s.desc[key]=v; else delete s.desc[key]; });
+}
 function togglePaid(id){
   if(!needAdmin()) return;
   mutate(s=>{const g=s.guests.find(x=>x.id===id); if(g) g.paid=!g.paid;});
@@ -358,6 +369,9 @@ function render(){
       <button class="ghost" onclick="delGuest('${x.id}')" aria-label="Remover" title="Remover">✕</button>`:''}
     </div>`).join(''):'<p style="color:var(--mut)">Ninguém na lista ainda.</p>';
 
+  const dg=(state.desc||{}).geral||'';
+  $('#menuDesc').className='desc'+(dg||!admin?'':' empty');
+  $('#menuDesc').innerHTML=(dg?esc(dg):(admin?'Sem descrição geral do cardápio.':''))+(admin?`<button class="ghost editdesc" onclick="editDesc('geral','Cardápio')" title="Editar descrição do cardápio">✏️ descrição</button>`:'');
   $('#menu').innerHTML=CATS.map(c=>{
     const mine=cl.filter(x=>x.cat===c.id);
     const kg=mine.reduce((a,x)=>a+(x.kg||0),0);
@@ -368,7 +382,7 @@ function render(){
     }),...Array.from({length:Math.max(0,c.vagas-mine.length)},(_,i)=>
       `<div class="slot free"><span class="n">${mine.length+i+1}</span><div class="who"><b style="color:var(--mut)">Vaga livre</b></div><button class="ghost" onclick="openClaim('${c.id}')">Eu levo</button></div>`)];
     const meta=c.metaKg?`${c.dica} · garantido: <b>${fmt(kg)} kg</b>`:c.dica;
-    return `<article class="card"><h3>${c.emoji} ${c.nome}</h3><p class="meta">${mine.length}/${c.vagas} vagas · ${meta}</p><div class="bar"><i style="width:${pct}%"></i></div>${slots.join('')}</article>`;
+    return `<article class="card"><h3>${c.emoji} ${c.nome}</h3><p class="meta">${mine.length}/${c.vagas} vagas · ${meta}</p>${(()=>{const d=(state.desc||{})[c.id]||''; return (d||admin)?`<p class="desc${d?'':' empty'}">${d?esc(d):'Sem descrição.'}${admin?`<button class="ghost editdesc" onclick="editDesc('${c.id}','${c.nome}')" title="Editar descrição">✏️</button>`:''}</p>`:'';})()}<div class="bar"><i style="width:${pct}%"></i></div>${slots.join('')}</article>`;
   }).join('');
 }
 
