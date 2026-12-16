@@ -154,6 +154,18 @@ footer{text-align:center;color:var(--mut);font-size:.85rem;margin-top:50px}
     </menu>
   </form>
 </dialog>
+<dialog id="dlgBk">
+  <form method="dialog" id="bkForm">
+    <h3>💾 Cópia de segurança</h3>
+    <p class="lockhint" style="margin-bottom:10px">Copie o texto abaixo e guarde (ou mande no WhatsApp). Para restaurar, cole um texto de cópia aqui e toque em "Restaurar" (pede a senha de edição).</p>
+    <textarea id="bkText" rows="7" style="width:100%;background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:12px;padding:9px;color:inherit;font:12px monospace"></textarea>
+    <menu>
+      <button type="button" id="bkCopy">Copiar</button>
+      <button type="button" id="bkRestore">Restaurar</button>
+      <button class="pri" value="x">Fechar</button>
+    </menu>
+  </form>
+</dialog>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -261,6 +273,14 @@ $('#pwForm').addEventListener('submit',async e=>{
     admin=true; localStorage.setItem('ceia_admin','1'); $('#dlgPw').close(); render(); toast('Edição liberada 🔓');
   } else { $('#pwErr').style.display='block'; $('#pwInput').select(); }
 });
+function openBackup(){ $('#bkText').value=JSON.stringify(state); $('#dlgBk').showModal(); }
+$('#bkCopy').onclick=()=>{ const t=$('#bkText'); t.select(); (navigator.clipboard?.writeText(t.value)||Promise.reject()).then(()=>toast('Cópia copiada'),()=>{document.execCommand('copy');toast('Cópia copiada')}); };
+$('#bkRestore').onclick=()=>{
+  if(!needAdmin()) return;
+  let d; try{ d=JSON.parse($('#bkText').value); if(!Array.isArray(d.guests)||!Array.isArray(d.claims)) throw 0; }catch(e){ toast('Texto de cópia inválido'); return; }
+  if(!confirm('Substituir a lista atual por esta cópia?')) return;
+  $('#dlgBk').close(); mutate(s=>{ s.guests=d.guests; s.claims=d.claims; }); toast('Cópia restaurada');
+};
 function lockAgain(){ admin=false; localStorage.removeItem('ceia_admin'); render(); toast('Edição bloqueada 🔒'); }
 function needAdmin(){ if(admin) return true; openUnlock(); return false; }
 
@@ -332,7 +352,7 @@ function render(){
   $('#sync').innerHTML=`<span><i class="dot ${syncStatus==='on'?'on':syncStatus==='err'?'err':''}"></i>${label}</span>`+
     `<span style="display:flex;gap:8px;flex-wrap:wrap">`+
     (blobId?`<button class="ghost" onclick="copyLink()">🔗 Copiar link</button>`:`<button class="pri ghost" onclick="createShared()">Criar lista compartilhada</button>`)+
-    (admin?`<button class="ghost" onclick="lockAgain()">🔓 Edição liberada · Sair</button>`:`<button class="ghost" onclick="openUnlock()">🔒 Liberar edição</button>`)+`</span>`;
+    `<button class="ghost" onclick="openBackup()">💾 Cópia</button>`+(admin?`<button class="ghost" onclick="lockAgain()">🔓 Edição liberada · Sair</button>`:`<button class="ghost" onclick="openUnlock()">🔒 Liberar edição</button>`)+`</span>`;
   $('#formGuest').style.display=admin?'':'none';
   $('#lockHint').textContent=admin?'':`Para incluir, editar ou remover nomes e marcar o pagamento da taxa (R$ ${TAXA}), toque em "Liberar edição". Confirmar presença e escolher o prato é livre.`;
 
